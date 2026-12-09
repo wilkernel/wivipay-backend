@@ -7,6 +7,7 @@ import com.wivipay.gateway.exception.PaymentProviderException;
 import com.wivipay.gateway.model.PaymentTransaction.PaymentStatus;
 import com.wivipay.gateway.provider.StripeProvider;
 import com.wivipay.gateway.repository.PaymentTransactionRepository;
+import com.wivipay.gateway.repository.TransactionLogRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +58,9 @@ class PaymentIntegrationTest {
     @Autowired
     private PaymentTransactionRepository repository;
 
+    @Autowired
+    private TransactionLogRepository transactionLogRepository;
+
     @MockBean
     private StripeProvider stripeProvider;
 
@@ -71,6 +75,7 @@ class PaymentIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        transactionLogRepository.deleteAll();
         repository.deleteAll();
 
         request = new PaymentRequest();
