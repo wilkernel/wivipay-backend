@@ -8,6 +8,7 @@ import com.wivipay.gateway.model.PaymentTransaction.PaymentStatus;
 import com.wivipay.gateway.provider.StripeProvider;
 import com.wivipay.gateway.repository.PaymentTransactionRepository;
 import com.wivipay.gateway.repository.TransactionLogRepository;
+import com.wivipay.gateway.repository.IdempotencyRecordRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -29,9 +31,15 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +69,9 @@ class PaymentIntegrationTest {
     @Autowired
     private TransactionLogRepository transactionLogRepository;
 
+    @Autowired
+    private IdempotencyRecordRepository idempotencyRepository;
+
     @MockBean
     private StripeProvider stripeProvider;
 
@@ -75,6 +86,7 @@ class PaymentIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        idempotencyRepository.deleteAll();
         transactionLogRepository.deleteAll();
         repository.deleteAll();
 
@@ -186,6 +198,90 @@ class PaymentIntegrationTest {
     void shouldReturnNotFoundWhenCapturingUnknownPayment() throws Exception {
         mockMvc.perform(post("/payments/capture/{id}", UUID.randomUUID()))
                 .andExpect(status().isNotFound());
-        org.mockito.Mockito.verify(stripeProvider, org.mockito.Mockito.never()).capture(anyString());
+        verify(stripeProvider, never()).capture(anyString());
+    }
+
+    // ---------- Idempotency-Key ----------
+
+    private String authorizeWithKey(String key, PaymentRequest body, String replayed) throws Exception {
+        return mockMvc.perform(post("/payments/authorize")
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", replayed))
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    @WithMockUser(username = "loja-1", authorities = "SCOPE_payments:write")
+    void repeatedKeyReturnsSameResultWithoutChargingTwice() throws Exception {
+        String first = authorizeWithKey("pedido-42-tentativa-1", request, "false");
+        String second = authorizeWithKey("pedido-42-tentativa-1", request, "true");
+
+        assertEquals(objectMapper.readTree(first).get("id"), objectMapper.readTree(second).get("id"));
+        verify(stripeProvider, times(1)).authorize(any());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    @WithMockUser(username = "loja-1", authorities = "SCOPE_payments:write")
+    void sameKeyWithDifferentBodyIsRejected() throws Exception {
+        authorizeWithKey("pedido-43-tentativa-1", request, "false");
+        request.setAmount(BigDecimal.valueOf(250));
+
+        mockMvc.perform(post("/payments/authorize")
+                .header("Idempotency-Key", "pedido-43-tentativa-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnprocessableEntity());
+        verify(stripeProvider, times(1)).authorize(any());
+    }
+
+    @Test
+    @WithMockUser(username = "loja-1", authorities = "SCOPE_payments:write")
+    void failedAttemptReleasesTheKeyForRetry() throws Exception {
+        when(stripeProvider.authorize(any()))
+                .thenThrow(new PaymentProviderException("timeout"))
+                .thenReturn(providerResponse(PaymentStatus.AUTHORIZED));
+
+        mockMvc.perform(post("/payments/authorize")
+                .header("Idempotency-Key", "pedido-44-tentativa-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadGateway());
+
+        authorizeWithKey("pedido-44-tentativa-1", request, "false");
+        verify(stripeProvider, times(2)).authorize(any());
+    }
+
+    @Test
+    @WithMockUser(username = "loja-1", authorities = "SCOPE_payments:write")
+    void invalidKeyIsRejected() throws Exception {
+        mockMvc.perform(post("/payments/authorize")
+                .header("Idempotency-Key", "abc")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+        verify(stripeProvider, never()).authorize(any());
+    }
+
+    @Test
+    void keysAreScopedPerClient() throws Exception {
+        String key = "pedido-45-tentativa-1";
+        mockMvc.perform(post("/payments/authorize")
+                .with(user("loja-1").authorities(new SimpleGrantedAuthority("SCOPE_payments:write")))
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(header().string("Idempotent-Replayed", "false"));
+        mockMvc.perform(post("/payments/authorize")
+                .with(user("loja-2").authorities(new SimpleGrantedAuthority("SCOPE_payments:write")))
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(header().string("Idempotent-Replayed", "false"));
+
+        verify(stripeProvider, times(2)).authorize(any());
     }
 }

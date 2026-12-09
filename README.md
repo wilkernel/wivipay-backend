@@ -1,10 +1,13 @@
 # Gateway de Pagamentos - WiviPay
 
+[![CI](https://github.com/wilkernel/wivipay-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/wilkernel/wivipay-backend/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ## Status do Projeto
 
 **Versão**: 1.0.0  
 **Status**: Em Desenvolvimento  
-**Última Atualização**: Novembro de 2025
+**Última Atualização**: Dezembro de 2026
 
 ### Ambiente de Desenvolvimento
 
@@ -391,6 +394,17 @@ Armazena histórico de alterações nas transações.
 - `status` (VARCHAR): Status registrado
 - `message` (TEXT): Mensagem do log
 - `created_at` (TIMESTAMP): Data de criação
+
+### 5. idempotency_keys
+
+Resultados de `POST /payments/authorize` feitos com `Idempotency-Key`.
+
+**Campos principais**:
+- `principal` + `idempotency_key`: chave única por cliente
+- `request_hash` (VARCHAR): SHA-256 do corpo da requisição
+- `status` (VARCHAR): `IN_PROGRESS` ou `COMPLETED`
+- `response_body` (TEXT): resposta devolvida nas repetições
+- `created_at` (TIMESTAMP): usado para expirar a chave
 
 ### Índices
 
@@ -887,32 +901,80 @@ SPRING_DATASOURCE_PASSWORD=postgres
 
 ## Testes e Qualidade
 
-### Status dos Testes
+### Integração contínua
 
-- **Total de Testes**: 70
-- **Testes de Serviço**: 70/70 Passando
-- **Testes de Integração**: 2/2 Falhando (Docker não disponível)
+Cada push e pull request roda [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `mvn verify` com
+testes de unidade e de integração contra um PostgreSQL 16 real (Testcontainers). O relatório de cobertura
+do JaCoCo fica disponível como artefato da execução.
 
-### Cobertura de Testes
-
-- **CustomerService**: 100% de cobertura
-- **CreditCardService**: 100% de cobertura
-- **TransactionLogService**: 100% de cobertura
-- **BusinessValidationService**: 100% de cobertura
-- **PaymentService**: 100% de cobertura
+Os testes de integração cobrem o fluxo completo de pagamento (autorizar, capturar, estornar), as regras de
+acesso por escopo (401/403), a idempotência e o formato dos erros. O provedor de pagamento é mockado, então
+os testes não dependem de rede nem de chaves de API.
 
 ### Execução de Testes
 
 ```bash
-# Executar todos os testes (exceto integração)
-mvn test -DexcludedGroups="integration"
+# Todos os testes (os de integração precisam de Docker)
+mvn verify
 
 # Apenas testes de serviço
 mvn test -Dtest="*ServiceTest"
 
-# Testes de integração (requer Docker)
-mvn test -Dgroups="integration"
+# Relatório de cobertura em target/site/jacoco/index.html
+mvn verify && xdg-open target/site/jacoco/index.html
 ```
+
+## Idempotência
+
+`POST /payments/authorize` aceita o cabeçalho `Idempotency-Key`. Se a resposta se perder (timeout, queda
+de rede) e o cliente repetir a requisição com a mesma chave e o mesmo corpo, a API devolve o resultado
+original em vez de cobrar de novo.
+
+| Situação | Resposta |
+|----------|----------|
+| Primeira requisição com a chave | Processa normalmente, `Idempotent-Replayed: false` |
+| Mesma chave e mesmo corpo | Devolve a resposta original, `Idempotent-Replayed: true` |
+| Mesma chave com outro corpo | `422 Unprocessable Entity` |
+| Mesma chave ainda em processamento | `409 Conflict` |
+| Falha no provedor | A chave é liberada e pode ser reutilizada |
+
+```bash
+curl -X POST http://localhost:8082/api/payments/authorize \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: pedido-123-tentativa-1" \
+  -H "Content-Type: application/json" \
+  -d '{"amount": 100.00, "currency": "BRL", "paymentMethod": "tok_visa", "provider": "stripe"}'
+```
+
+Detalhes de implementação:
+
+- A chave é única **por cliente** (subject do JWT): dois clientes podem usar a mesma chave sem conflito.
+- A reserva da chave é gravada numa transação própria e protegida por restrição única no banco, então duas
+  requisições simultâneas não chamam o provedor duas vezes.
+- O corpo é comparado por hash SHA-256; as chaves expiram após `wivipay.idempotency.retention` (padrão 24h).
+
+## Erros
+
+Todas as respostas de erro seguem o formato **Problem Details (RFC 7807)**:
+
+```json
+{
+  "type": "https://wivipay.dev/problems/validation",
+  "title": "Dados inválidos",
+  "status": 400,
+  "detail": "Um ou mais campos são inválidos.",
+  "errors": { "amount": "O valor deve ser maior que zero" }
+}
+```
+
+| Status | Quando |
+|--------|--------|
+| 400 | Campos inválidos ou regra de negócio violada |
+| 401 / 403 | Token ausente ou sem o escopo necessário |
+| 404 | Transação, cliente ou cartão inexistente |
+| 409 | E-mail, documento ou ID externo já cadastrado |
+| 422 | `Idempotency-Key` reutilizada com outro corpo |
+| 502 | Falha no provedor de pagamento (sem expor a resposta do provedor) |
 
 ## Documentação da API
 
