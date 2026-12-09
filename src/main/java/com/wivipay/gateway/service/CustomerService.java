@@ -1,5 +1,7 @@
 package com.wivipay.gateway.service;
 
+import com.wivipay.gateway.exception.ConflictException;
+import com.wivipay.gateway.exception.ResourceNotFoundException;
 import com.wivipay.gateway.dto.CustomerRequest;
 import com.wivipay.gateway.dto.CustomerResponse;
 import com.wivipay.gateway.model.Customer;
@@ -43,9 +45,9 @@ public class CustomerService {
     @Transactional
     public CustomerResponse updateCustomer(UUID id, CustomerRequest request) {
         Customer customer = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Cliente não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente não encontrado"));
         
-        validateCustomerRequest(request);
+        validateUniquenessForUpdate(request, id);
         
         customer.setExternalId(request.getExternalId());
         customer.setName(request.getName());
@@ -62,7 +64,7 @@ public class CustomerService {
     @Transactional(readOnly = true)
     public CustomerResponse getCustomer(UUID id) {
         Customer customer = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Cliente não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente não encontrado"));
         
         return mapToCustomerResponse(customer);
     }
@@ -70,7 +72,7 @@ public class CustomerService {
     @Transactional(readOnly = true)
     public CustomerResponse getCustomerByExternalId(String externalId) {
         Customer customer = repository.findByExternalId(externalId)
-                .orElseThrow(() -> new RuntimeException("Cliente não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente não encontrado"));
         
         return mapToCustomerResponse(customer);
     }
@@ -85,7 +87,7 @@ public class CustomerService {
     @Transactional
     public void deleteCustomer(UUID id) {
         if (!repository.existsById(id)) {
-            throw new RuntimeException("Cliente não encontrado");
+            throw new ResourceNotFoundException("Cliente não encontrado");
         }
         
         repository.deleteById(id);
@@ -94,18 +96,33 @@ public class CustomerService {
     
     private void validateCustomerRequest(CustomerRequest request) {
         if (request.getEmail() != null && repository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email já cadastrado");
+            throw new ConflictException("Email já cadastrado");
         }
         
         if (request.getDocument() != null && repository.existsByDocument(request.getDocument())) {
-            throw new RuntimeException("Documento já cadastrado");
+            throw new ConflictException("Documento já cadastrado");
         }
         
         if (repository.existsByExternalId(request.getExternalId())) {
-            throw new RuntimeException("ID externo já cadastrado");
+            throw new ConflictException("ID externo já cadastrado");
         }
     }
     
+    /** Na atualização, o próprio cliente pode manter e-mail, documento e ID externo. */
+    private void validateUniquenessForUpdate(CustomerRequest request, UUID id) {
+        if (request.getEmail() != null && repository.existsByEmailAndIdNot(request.getEmail(), id)) {
+            throw new ConflictException("Email já cadastrado");
+        }
+
+        if (request.getDocument() != null && repository.existsByDocumentAndIdNot(request.getDocument(), id)) {
+            throw new ConflictException("Documento já cadastrado");
+        }
+
+        if (repository.existsByExternalIdAndIdNot(request.getExternalId(), id)) {
+            throw new ConflictException("ID externo já cadastrado");
+        }
+    }
+
     private CustomerResponse mapToCustomerResponse(Customer customer) {
         CustomerResponse response = new CustomerResponse();
         response.setId(customer.getId());

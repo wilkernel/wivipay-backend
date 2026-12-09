@@ -19,4 +19,10 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>,
     boolean existsByEmail(String email);
     
     boolean existsByDocument(String document);
+
+    boolean existsByExternalIdAndIdNot(String externalId, UUID id);
+
+    boolean existsByEmailAndIdNot(String email, UUID id);
+
+    boolean existsByDocumentAndIdNot(String document, UUID id);
 }

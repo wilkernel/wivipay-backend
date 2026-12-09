@@ -1,5 +1,6 @@
 package com.wivipay.gateway.provider;
 
+import com.wivipay.gateway.exception.PaymentProviderException;
 import com.wivipay.gateway.dto.PaymentRequest;
 import com.wivipay.gateway.dto.PaymentResponse;
 import com.wivipay.gateway.model.PaymentTransaction;
@@ -86,7 +87,7 @@ public class PayPalProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API PayPal");
+                throw new PaymentProviderException("Resposta vazia da API PayPal");
             }
 
             PaymentResponse paymentResponse = new PaymentResponse();
@@ -100,7 +101,7 @@ public class PayPalProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao autorizar pagamento no PayPal", e);
-            throw new RuntimeException("Erro ao processar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao processar pagamento: " + e.getMessage());
         }
     }
 
@@ -125,11 +126,11 @@ public class PayPalProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API PayPal");
+                throw new PaymentProviderException("Resposta vazia da API PayPal");
             }
             List<Map<String, Object>> purchaseUnits = (List<Map<String, Object>>) responseBody.get("purchase_units");
             if (purchaseUnits == null || purchaseUnits.isEmpty()) {
-                throw new RuntimeException("Resposta inválida da API PayPal: purchase_units vazio");
+                throw new PaymentProviderException("Resposta inválida da API PayPal: purchase_units vazio");
             }
             Map<String, Object> amount = (Map<String, Object>) purchaseUnits.get(0).get("amount");
 
@@ -143,7 +144,7 @@ public class PayPalProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao capturar pagamento no PayPal", e);
-            throw new RuntimeException("Erro ao capturar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao capturar pagamento: " + e.getMessage());
         }
     }
 
@@ -175,7 +176,7 @@ public class PayPalProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API PayPal");
+                throw new PaymentProviderException("Resposta vazia da API PayPal");
             }
 
             PaymentResponse paymentResponse = new PaymentResponse();
@@ -188,7 +189,7 @@ public class PayPalProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao estornar pagamento no PayPal", e);
-            throw new RuntimeException("Erro ao estornar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao estornar pagamento: " + e.getMessage());
         }
     }
 
@@ -221,7 +222,7 @@ public class PayPalProvider implements PaymentProvider {
 
         Map<String, Object> responseBody = response.getBody();
         if (responseBody == null) {
-            throw new RuntimeException("Resposta vazia da API PayPal ao obter token");
+            throw new PaymentProviderException("Resposta vazia da API PayPal ao obter token");
         }
         accessToken = responseBody.get("access_token").toString();
 

@@ -18,6 +18,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -170,7 +172,8 @@ class CustomerIntegrationTest {
         mockMvc.perform(post("/customers")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.email").exists());
     }
 
     @Test
@@ -187,8 +190,32 @@ class CustomerIntegrationTest {
     @Test
     @WithMockUser(authorities = "SCOPE_customers:read")
     void shouldReturnNotFoundWhenCustomerDoesNotExist() throws Exception {
+        mockMvc.perform(get("/customers/{id}", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Recurso não encontrado"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "SCOPE_customers:read")
+    void shouldReturnBadRequestForMalformedId() throws Exception {
         mockMvc.perform(get("/customers/{id}", "non-existent-id"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(authorities = "SCOPE_customers:write")
+    void shouldReturnConflictWhenEmailBelongsToAnotherCustomer() throws Exception {
+        repository.save(request.toCustomer());
+
+        CustomerRequest other = new CustomerRequest();
+        other.setExternalId("CLI999");
+        other.setName("Outra Pessoa");
+        other.setEmail("joao.silva@email.com");
+
+        mockMvc.perform(post("/customers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(other)))
+                .andExpect(status().isConflict());
     }
 
     @Test

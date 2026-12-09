@@ -1,5 +1,7 @@
 package com.wivipay.gateway.service;
 
+import com.wivipay.gateway.exception.BusinessRuleException;
+import com.wivipay.gateway.exception.ResourceNotFoundException;
 import com.wivipay.gateway.dto.PaymentRequest;
 import com.wivipay.gateway.dto.PaymentResponse;
 import com.wivipay.gateway.model.PaymentTransaction;
@@ -40,6 +42,7 @@ public class PaymentService {
         response.setMetadata(request.getMetadata());
         
         PaymentTransaction transaction = saveTransaction(response);
+        response.setId(transaction.getId());
         
         // Log da transação
         transactionLogService.logPaymentAuthorization(transaction);
@@ -50,12 +53,13 @@ public class PaymentService {
     @Transactional
     public PaymentResponse capture(UUID transactionId) {
         PaymentTransaction transaction = repository.findById(transactionId)
-                .orElseThrow(() -> new RuntimeException("Transação não encontrada"));
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
         
         PaymentProvider provider = findProvider(transaction.getProvider());
         PaymentResponse response = provider.capture(transaction.getProviderTransactionId());
         
         updateTransaction(transaction, response);
+        response.setId(transaction.getId());
         
         // Log da transação
         transactionLogService.logPaymentCapture(transaction);
@@ -66,12 +70,13 @@ public class PaymentService {
     @Transactional
     public PaymentResponse refund(UUID transactionId, BigDecimal amount) {
         PaymentTransaction transaction = repository.findById(transactionId)
-                .orElseThrow(() -> new RuntimeException("Transação não encontrada"));
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
         
         PaymentProvider provider = findProvider(transaction.getProvider());
         PaymentResponse response = provider.refund(transaction.getProviderTransactionId(), amount);
         
         updateTransaction(transaction, response);
+        response.setId(transaction.getId());
         
         // Log da transação
         transactionLogService.logPaymentRefund(transaction, amount.toString());
@@ -82,7 +87,7 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public PaymentResponse getPayment(UUID transactionId) {
         PaymentTransaction transaction = repository.findById(transactionId)
-                .orElseThrow(() -> new RuntimeException("Transação não encontrada"));
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
         
         return mapToPaymentResponse(transaction);
     }
@@ -91,7 +96,7 @@ public class PaymentService {
         return providers.stream()
                 .filter(p -> p.supports(providerName))
                 .findFirst()
-                .orElseThrow(() -> new RuntimeException("Provedor não suportado: " + providerName));
+                .orElseThrow(() -> new BusinessRuleException("Provedor não suportado: " + providerName));
     }
 
     private PaymentTransaction saveTransaction(PaymentResponse response) {
