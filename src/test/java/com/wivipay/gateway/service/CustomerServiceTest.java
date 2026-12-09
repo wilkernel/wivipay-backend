@@ -1,5 +1,7 @@
 package com.wivipay.gateway.service;
 
+import com.wivipay.gateway.exception.ConflictException;
+import com.wivipay.gateway.exception.ResourceNotFoundException;
 import com.wivipay.gateway.dto.CustomerRequest;
 import com.wivipay.gateway.dto.CustomerResponse;
 import com.wivipay.gateway.model.Customer;
@@ -91,9 +93,9 @@ class CustomerServiceTest {
     @Test
     void shouldUpdateCustomerSuccessfully() {
         when(repository.findById(customerId)).thenReturn(Optional.of(customer));
-        when(repository.existsByExternalId("CLI001")).thenReturn(false);
-        when(repository.existsByEmail("joao.silva@email.com")).thenReturn(false);
-        when(repository.existsByDocument("12345678901")).thenReturn(false);
+        when(repository.existsByExternalIdAndIdNot("CLI001", customerId)).thenReturn(false);
+        when(repository.existsByEmailAndIdNot("joao.silva@email.com", customerId)).thenReturn(false);
+        when(repository.existsByDocumentAndIdNot("12345678901", customerId)).thenReturn(false);
         when(repository.save(any(Customer.class))).thenReturn(customer);
 
         CustomerResponse result = customerService.updateCustomer(customerId, request);
@@ -185,5 +187,31 @@ class CustomerServiceTest {
                 () -> customerService.createCustomer(request));
 
         assertEquals("Documento já cadastrado", exception.getMessage());
+    }
+
+    @Test
+    void shouldAllowUpdateKeepingOwnEmail() {
+        when(repository.findById(customerId)).thenReturn(Optional.of(customer));
+        when(repository.existsByEmailAndIdNot("joao.silva@email.com", customerId)).thenReturn(false);
+        when(repository.save(any(Customer.class))).thenReturn(customer);
+
+        assertDoesNotThrow(() -> customerService.updateCustomer(customerId, request));
+        verify(repository, never()).existsByEmail(any());
+    }
+
+    @Test
+    void shouldRejectUpdateWithEmailOfAnotherCustomer() {
+        when(repository.findById(customerId)).thenReturn(Optional.of(customer));
+        when(repository.existsByEmailAndIdNot("joao.silva@email.com", customerId)).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> customerService.updateCustomer(customerId, request));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void shouldUseNotFoundExceptionForMissingCustomer() {
+        when(repository.findById(customerId)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> customerService.getCustomer(customerId));
     }
 }

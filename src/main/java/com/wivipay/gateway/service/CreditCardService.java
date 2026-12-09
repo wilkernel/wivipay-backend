@@ -1,5 +1,8 @@
 package com.wivipay.gateway.service;
 
+import com.wivipay.gateway.exception.BusinessRuleException;
+import com.wivipay.gateway.exception.ConflictException;
+import com.wivipay.gateway.exception.ResourceNotFoundException;
 import com.wivipay.gateway.dto.CreditCardRequest;
 import com.wivipay.gateway.dto.CreditCardResponse;
 import com.wivipay.gateway.model.CreditCard;
@@ -30,7 +33,7 @@ public class CreditCardService {
         validateCreditCardRequest(request);
         
         Customer customer = customerRepository.findById(request.getCustomerId())
-                .orElseThrow(() -> new RuntimeException("Cliente não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente não encontrado"));
         
         CreditCard creditCard = new CreditCard();
         creditCard.setCustomer(customer);
@@ -58,7 +61,7 @@ public class CreditCardService {
     @Transactional
     public CreditCardResponse updateCreditCard(UUID id, CreditCardRequest request) {
         CreditCard creditCard = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Cartão de crédito não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cartão de crédito não encontrado"));
         
         validateCreditCardRequest(request);
         
@@ -83,7 +86,7 @@ public class CreditCardService {
     @Transactional(readOnly = true)
     public CreditCardResponse getCreditCard(UUID id) {
         CreditCard creditCard = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Cartão de crédito não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cartão de crédito não encontrado"));
         
         return mapToCreditCardResponse(creditCard);
     }
@@ -98,7 +101,7 @@ public class CreditCardService {
     @Transactional(readOnly = true)
     public CreditCardResponse getDefaultCreditCard(UUID customerId) {
         CreditCard defaultCard = repository.findByCustomerIdAndIsDefaultTrue(customerId)
-                .orElseThrow(() -> new RuntimeException("Cliente não possui cartão padrão"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente não possui cartão padrão"));
         
         return mapToCreditCardResponse(defaultCard);
     }
@@ -106,7 +109,7 @@ public class CreditCardService {
     @Transactional
     public void deleteCreditCard(UUID id) {
         if (!repository.existsById(id)) {
-            throw new RuntimeException("Cartão de crédito não encontrado");
+            throw new ResourceNotFoundException("Cartão de crédito não encontrado");
         }
         
         repository.deleteById(id);
@@ -116,7 +119,7 @@ public class CreditCardService {
     @Transactional
     public CreditCardResponse setDefaultCreditCard(UUID id) {
         CreditCard creditCard = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Cartão de crédito não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cartão de crédito não encontrado"));
         
         unsetDefaultCards(creditCard.getCustomer().getId());
         
@@ -129,15 +132,15 @@ public class CreditCardService {
     
     private void validateCreditCardRequest(CreditCardRequest request) {
         if (repository.existsByProviderCardId(request.getProviderCardId())) {
-            throw new RuntimeException("Cartão já cadastrado");
+            throw new ConflictException("Cartão já cadastrado");
         }
         
         if (request.getExpirationMonth() < 1 || request.getExpirationMonth() > 12) {
-            throw new RuntimeException("Mês de expiração inválido");
+            throw new BusinessRuleException("Mês de expiração inválido");
         }
         
         if (request.getExpirationYear() < 2024) {
-            throw new RuntimeException("Ano de expiração inválido");
+            throw new BusinessRuleException("Ano de expiração inválido");
         }
     }
     

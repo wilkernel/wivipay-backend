@@ -1,5 +1,6 @@
 package com.wivipay.gateway.provider;
 
+import com.wivipay.gateway.exception.PaymentProviderException;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Charge;
@@ -56,7 +57,7 @@ public class StripeProvider implements PaymentProvider {
             return response;
         } catch (StripeException e) {
             log.error("Erro ao autorizar pagamento no Stripe", e);
-            throw new RuntimeException("Erro ao processar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao processar pagamento: " + e.getMessage());
         }
     }
 
@@ -77,7 +78,7 @@ public class StripeProvider implements PaymentProvider {
             return response;
         } catch (StripeException e) {
             log.error("Erro ao capturar pagamento no Stripe", e);
-            throw new RuntimeException("Erro ao capturar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao capturar pagamento: " + e.getMessage());
         }
     }
 
@@ -102,7 +103,7 @@ public class StripeProvider implements PaymentProvider {
             return response;
         } catch (StripeException e) {
             log.error("Erro ao estornar pagamento no Stripe", e);
-            throw new RuntimeException("Erro ao estornar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao estornar pagamento: " + e.getMessage());
         }
     }
 

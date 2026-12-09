@@ -1,5 +1,6 @@
 package com.wivipay.gateway.provider;
 
+import com.wivipay.gateway.exception.PaymentProviderException;
 import com.wivipay.gateway.dto.PaymentRequest;
 import com.wivipay.gateway.dto.PaymentResponse;
 import com.wivipay.gateway.model.PaymentTransaction;
@@ -72,7 +73,7 @@ public class CieloProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API Cielo");
+                throw new PaymentProviderException("Resposta vazia da API Cielo");
             }
             Map<String, Object> payment = (Map<String, Object>) responseBody.get("Payment");
 
@@ -87,7 +88,7 @@ public class CieloProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao autorizar pagamento na Cielo", e);
-            throw new RuntimeException("Erro ao processar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao processar pagamento: " + e.getMessage());
         }
     }
 
@@ -107,7 +108,7 @@ public class CieloProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API Cielo");
+                throw new PaymentProviderException("Resposta vazia da API Cielo");
             }
             Map<String, Object> payment = (Map<String, Object>) responseBody.get("Payment");
 
@@ -121,7 +122,7 @@ public class CieloProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao capturar pagamento na Cielo", e);
-            throw new RuntimeException("Erro ao capturar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao capturar pagamento: " + e.getMessage());
         }
     }
 
@@ -141,7 +142,7 @@ public class CieloProvider implements PaymentProvider {
 
             Map<String, Object> responseBody = response.getBody();
             if (responseBody == null) {
-                throw new RuntimeException("Resposta vazia da API Cielo");
+                throw new PaymentProviderException("Resposta vazia da API Cielo");
             }
             @SuppressWarnings("unused")
             Map<String, Object> payment = (Map<String, Object>) responseBody.get("Payment");
@@ -156,7 +157,7 @@ public class CieloProvider implements PaymentProvider {
             return paymentResponse;
         } catch (Exception e) {
             log.error("Erro ao estornar pagamento na Cielo", e);
-            throw new RuntimeException("Erro ao estornar pagamento: " + e.getMessage());
+            throw new PaymentProviderException("Erro ao estornar pagamento: " + e.getMessage());
         }
     }
 
