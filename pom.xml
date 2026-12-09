@@ -21,7 +21,7 @@
         <java.version>17</java.version>
         <springdoc.version>2.3.0</springdoc.version>
         <stripe.version>24.4.0</stripe.version>
-        <testcontainers.version>1.19.3</testcontainers.version>
+        <testcontainers.version>1.21.3</testcontainers.version>
         <jacoco.version>0.8.12</jacoco.version>
     </properties>
 
